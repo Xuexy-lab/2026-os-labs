@@ -77,5 +77,5 @@ report/
 - [完整实验报告](report/report.md)
 - [提示词汇总](report/prompt.md)
 - [独立分模块提示词](report/prompt/)
-- [报告图片与测试截图](report/images/)
-- [工程自带的 COW 说明](code/README.md)
+
+
