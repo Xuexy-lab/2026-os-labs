@@ -1,9 +1,20 @@
 #include <riscv.h>
 
+    .altmacro
+    .align 2
     .macro SAVE_ALL
+    LOCAL _restore_kernel_sp
+    LOCAL _save_context
 
-    csrw sscratch, sp
+    # If coming from userspace, preserve the user stack pointer and load
+    # the kernel stack pointer. If we came from the kernel, sscratch
+    # will contain 0, and we should continue on the current stack.
+    csrrw sp, sscratch, sp
+    bnez sp, _save_context
 
+_restore_kernel_sp:
+    csrr sp, sscratch
+_save_context:
     addi sp, sp, -36 * REGBYTES
     # save x registers
     STORE x0, 0*REGBYTES(sp)
@@ -38,13 +49,13 @@
     STORE x30, 30*REGBYTES(sp)
     STORE x31, 31*REGBYTES(sp)
 
-    # get sr, epc, badvaddr, cause
+    # get sr, epc, tval, cause
     # Set sscratch register to 0, so that if a recursive exception
     # occurs, the exception vector knows it came from the kernel
     csrrw s0, sscratch, x0
     csrr s1, sstatus
     csrr s2, sepc
-    csrr s3, sbadaddr
+    csrr s3, 0x143
     csrr s4, scause
 
     STORE s0, 2*REGBYTES(sp)
@@ -55,13 +66,22 @@
     .endm
 
     .macro RESTORE_ALL
-    # lab3 function1 2510943
+    LOCAL _restore_registers
+    #lab3：填写你在lab3中实现的代码，并进行修改补充 2513447
+    # lab3 function1 2510943; lab5 adaptation 2513447
     LOAD s1, 32*REGBYTES(sp)
     LOAD s2, 33*REGBYTES(sp)
     csrw sstatus, s1
     csrw sepc, s2
 
-    # restore x registers
+    # SPP=0: the next user trap must start above this kernel trapframe.
+    # SPP=1: keep the kernel-entry convention sscratch == 0.
+    csrw sscratch, zero
+    andi s0, s1, SSTATUS_SPP
+    bnez s0, _restore_registers
+    addi s0, sp, 36*REGBYTES
+    csrw sscratch, s0
+_restore_registers:
     LOAD x1, 1*REGBYTES(sp)
     LOAD x3, 3*REGBYTES(sp)
     LOAD x4, 4*REGBYTES(sp)
@@ -92,16 +112,16 @@
     LOAD x29, 29*REGBYTES(sp)
     LOAD x30, 30*REGBYTES(sp)
     LOAD x31, 31*REGBYTES(sp)
-    # restore sp last
+    # sp is the frame base for every preceding load: restore it last.
     LOAD x2, 2*REGBYTES(sp)
     .endm
 
     .globl __alltraps
-    .align(2)
 __alltraps:
     SAVE_ALL
 
-    move  a0, sp
+    #lab3:填写你在lab3中实现的代码 2513447
+    move a0, sp
     jal trap
     # sp should be the same as before "jal trap"
 
@@ -110,3 +130,9 @@ __trapret:
     RESTORE_ALL
     # return from supervisor call
     sret
+ 
+    .globl forkrets
+forkrets:
+    # set stack to this new process's trapframe
+    move sp, a0
+    j __trapret
