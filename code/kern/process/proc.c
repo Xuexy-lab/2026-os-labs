@@ -249,7 +249,6 @@ find_proc(int pid)
     return NULL;
 }
 
-//lab5 function2 YOUR CODE update kernel_thread
 int
 kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
 {
@@ -352,7 +351,6 @@ copy_mm(uint32_t clone_flags, struct proc_struct *proc)
     return 0;
 }
 
-//lab5 function2 YOUR CODE
 static void
 copy_thread(struct proc_struct *proc, uintptr_t esp, struct trapframe *tf)
 {
@@ -569,7 +567,6 @@ int do_kill(int pid)
 
 #define KERNEL_EXECVE2(x, xstart, xsize) __KERNEL_EXECVE2(x, xstart, xsize)
 
-//lab5 function2 YOUR CODE
 static int init_main(void *arg);
 static int user_main(void *arg);
 static int kernel_execve(const char *name, unsigned char *binary, size_t size);
