@@ -46,3 +46,19 @@ print_pgdir(void) {
     sys_pgdir();
 }
 
+unsigned int
+gettime_msec(void) {
+    return (unsigned int)sys_gettime();
+}
+
+void
+lab6_setpriority(uint32_t priority)
+{
+    sys_lab6_set_priority(priority);
+}
+
+void
+lab6_set_estimated_burst(uint32_t burst)
+{
+    sys_lab6_set_estimated_burst(burst);
+}

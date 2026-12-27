@@ -66,8 +66,9 @@ _save_context:
     .endm
 
     .macro RESTORE_ALL
+
+    #lab5:填写你在lab5中实现的代码
     LOCAL _restore_registers
-    #lab3：填写你在lab3中实现的代码，并进行修改补充 2513447
     # lab3 function1 2510943; lab5 adaptation 2513447
     LOAD s1, 32*REGBYTES(sp)
     LOAD s2, 33*REGBYTES(sp)
@@ -120,7 +121,7 @@ _restore_registers:
 __alltraps:
     SAVE_ALL
 
-    #lab3:填写你在lab3中实现的代码 2513447
+    #lab3:填写你在lab3中完成的代码
     move a0, sp
     jal trap
     # sp should be the same as before "jal trap"

@@ -11,7 +11,6 @@
 #include <string.h>
 #include <sync.h>
 #include <vmm.h>
-#include <cow.h>
 #include <riscv.h>
 
 // virtual address of physical page array
@@ -89,7 +88,6 @@ size_t nr_free_pages(void)
 }
 
 //lab2 请补充你在lab2中的代码
-// Migrate Lab2 page_init; adapt address limits to the Lab5 header macros.
 static void page_init(void) {
     extern char end[];
 
@@ -173,7 +171,6 @@ static void page_init(void) {
     cprintf("page_init: npage=0x%lx pages=0x%016lx freemem=0x%lx\n",
             (unsigned long)npage, (uintptr_t)pages, (unsigned long)freemem);
 }
-
 
 // boot_map_segment - setup&enable the paging mechanism
 // parameters
@@ -309,15 +306,17 @@ struct Page *get_page(pde_t *pgdir, uintptr_t la, pte_t **ptep_store)
 static inline void page_remove_pte(pde_t *pgdir, uintptr_t la, pte_t *ptep)
 {
     if (*ptep & PTE_V)
-    {
-        struct Page *page = pte2page(*ptep);
-        page_ref_dec(page);
-        if (page_ref(page) == 0)
-        {
+    { //(1) check if this page table entry is
+        struct Page *page =
+            pte2page(*ptep); //(2) find corresponding page to pte
+        page_ref_dec(page);  //(3) decrease page reference
+        if (page_ref(page) ==
+            0)
+        { //(4) and free this page when page reference reachs 0
             free_page(page);
         }
-        *ptep = 0;
-        tlb_invalidate(pgdir, la);
+        *ptep = 0;                 //(5) clear second page table entry
+        tlb_invalidate(pgdir, la); //(6) flush tlb
     }
 }
 
@@ -403,63 +402,6 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
     } while (d1start != 0 && d1start < end);
 }
 
-
-//lab5 function3 2513907 
-int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
-{
-    assert(to != NULL && from != NULL && to != from);
-    assert(start % PGSIZE == 0 && end % PGSIZE == 0);
-    assert(USER_ACCESS(start, end));
-
-    while (start < end)
-    {
-        pte_t *ptep = get_pte(from, start, 0);
-        if (ptep == NULL)
-        {
-            start = ROUNDDOWN(start + PTSIZE, PTSIZE);
-            continue;
-        }
-        if (*ptep & PTE_V)
-        {
-#if FORK_COW
-            if (!share)
-            {
-                int ret = cow_share_page(to, from, start);
-                if (ret != 0) return ret;
-                start += PGSIZE;
-                continue;
-            }
-#endif
-            uint32_t perm = *ptep & (PTE_USER | PTE_COW);
-            struct Page *page = pte2page(*ptep);
-            if (!share)
-            {
-                struct Page *newpage = alloc_page();
-                if (newpage == NULL)
-                {
-                    return -E_NO_MEM;
-                }
-                memcpy(page2kva(newpage), page2kva(page), PGSIZE);
-                page = newpage;
-            }
-            // page_insert owns the mapping reference and TLB invalidation.
-            int ret = page_insert(to, page, start, perm);
-            if (ret != 0)
-            {
-                if (!share)
-                {
-                    free_page(page);
-                }
-                // Earlier mappings/page tables belong to the caller's mm.
-                return ret;
-            }
-        }
-        start += PGSIZE;
-    }
-    return 0;
-}
-
-
 //lab4 请补充你在lab4中的代码
 //LAB4 function1 2513907 - reuse existing mapping implementation.
 int page_insert(pde_t *pgdir, struct Page *page, uintptr_t la, uint32_t perm)
@@ -505,6 +447,77 @@ void page_remove(pde_t *pgdir, uintptr_t la)
     {
         free_page(page);
     }
+}
+
+//lab5 请补充你在lab5中的代码
+//lab5 function3 2513907
+int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
+{
+    assert(to != NULL && from != NULL && to != from);
+    assert(start % PGSIZE == 0 && end % PGSIZE == 0);
+    assert(USER_ACCESS(start, end));
+
+    while (start < end)
+    {
+        pte_t *ptep = get_pte(from, start, 0);
+        if (ptep == NULL)
+        {
+            start = ROUNDDOWN(start + PTSIZE, PTSIZE);
+            continue;
+        }
+        if (*ptep & PTE_V)
+        {
+            uint32_t perm = *ptep & PTE_USER;
+            struct Page *page = pte2page(*ptep);
+            if (!share)
+            {
+                struct Page *newpage = alloc_page();
+                if (newpage == NULL)
+                {
+                    return -E_NO_MEM;
+                }
+                memcpy(page2kva(newpage), page2kva(page), PGSIZE);
+                page = newpage;
+            }
+            // page_insert owns the mapping reference and TLB invalidation.
+            int ret = page_insert(to, page, start, perm);
+            if (ret != 0)
+            {
+                if (!share)
+                {
+                    free_page(page);
+                }
+                // Earlier mappings/page tables belong to the caller's mm.
+                return ret;
+            }
+        }
+        start += PGSIZE;
+    }
+    return 0;
+}
+
+static void print_pgtable(pte_t *table, int level, uintptr_t base)
+{
+    for (size_t i = 0; i < NPTEENTRY; i++)
+    {
+        pte_t pte = table[i];
+        if (!(pte & PTE_V)) continue;
+        uintptr_t la = base | (i << (PGSHIFT + 9 * level));
+        if (la & (1UL << 38)) la |= ~((1UL << 39) - 1);
+        if (pte & (PTE_R | PTE_W | PTE_X))
+            cprintf("L%d va=%016lx pa=%016lx flags=%03lx\n", level,
+                    (unsigned long)la, (unsigned long)PTE_ADDR(pte),
+                    (unsigned long)(pte & 0x3ff));
+        else if (level > 0)
+            print_pgtable(KADDR(PTE_ADDR(pte)), level - 1, la);
+    }
+}
+
+void print_pgdir(void)
+{
+    uintptr_t pa = (read_csr(satp) & ((1UL << 44) - 1)) << PGSHIFT;
+    cprintf("Sv39 active page table at pa=%016lx\n", (unsigned long)pa);
+    print_pgtable(KADDR(pa), 2, 0);
 }
 
 
@@ -705,29 +718,4 @@ static int get_pgtable_items(size_t left, size_t right, size_t start,
         return perm;
     }
     return 0;
-}
-
-/* Integration helper: Sv39 page-table diagnostic, absent from previous labs. */
-static void print_pgtable(pte_t *table, int level, uintptr_t base)
-{
-    for (size_t i = 0; i < NPTEENTRY; i++)
-    {
-        pte_t pte = table[i];
-        if (!(pte & PTE_V)) continue;
-        uintptr_t la = base | (i << (PGSHIFT + 9 * level));
-        if (la & (1UL << 38)) la |= ~((1UL << 39) - 1);
-        if (pte & (PTE_R | PTE_W | PTE_X))
-            cprintf("L%d va=%016lx pa=%016lx flags=%03lx\n", level,
-                    (unsigned long)la, (unsigned long)PTE_ADDR(pte),
-                    (unsigned long)(pte & 0x3ff));
-        else if (level > 0)
-            print_pgtable(KADDR(PTE_ADDR(pte)), level - 1, la);
-    }
-}
-
-void print_pgdir(void)
-{
-    uintptr_t pa = (read_csr(satp) & ((1UL << 44) - 1)) << PGSHIFT;
-    cprintf("Sv39 active page table at pa=%016lx\n", (unsigned long)pa);
-    print_pgtable(KADDR(pa), 2, 0);
 }

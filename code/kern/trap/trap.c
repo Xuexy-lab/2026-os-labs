@@ -15,13 +15,17 @@
 #include <sched.h>
 #include <sync.h>
 #include <sbi.h>
+#include <proc.h>
 
 #define TICK_NUM 100
 
 static void print_ticks()
 {
     cprintf("%d ticks\n", TICK_NUM);
-    // Lab5 must keep running: Lab3's timed shutdown would kill user processes.
+#ifdef DEBUG_GRADE
+    cprintf("End of Test.\n");
+    panic("EOT: kernel seems ok.");
+#endif
 }
 
 /* idt_init - initialize IDT to each of the entry points in kern/trap/vectors.S */
@@ -46,7 +50,6 @@ bool trap_in_kernel(struct trapframe *tf)
 void print_trapframe(struct trapframe *tf)
 {
     cprintf("trapframe at %p\n", tf);
-    // cprintf("trapframe at 0x%x\n", tf);
     print_regs(&tf->gpr);
     cprintf("  status   0x%08x\n", tf->status);
     cprintf("  epc      0x%08x\n", tf->epc);
@@ -92,8 +95,8 @@ void print_regs(struct pushregs *gpr)
 
 extern struct mm_struct *check_mm_struct;
 
-//lab3 请补充你在lab3中的代码 2513447
-//lab3 function2 2513907、2513447
+//lab6 function1-2 YOUR CODE update interrupt_handler
+// 2513447
 void interrupt_handler(struct trapframe *tf)
 {
     uintptr_t cause = tf->cause & ~((uintptr_t)1 << (sizeof(tf->cause) * 8 - 1));
@@ -102,13 +105,9 @@ void interrupt_handler(struct trapframe *tf)
     case IRQ_S_TIMER:
         clock_set_next_event();
         ticks++;
-        if (ticks % TICK_NUM == 0)
+        if (current != NULL)
         {
-            print_ticks();
-            if (current != NULL)
-            {
-                current->need_resched = 1;
-            }
+            sched_class_proc_tick(current);
         }
         break;
     case IRQ_S_SOFT:
@@ -120,7 +119,12 @@ void interrupt_handler(struct trapframe *tf)
     }
 }
 
-//lab5 function1 2513447 update exception_handler
+void kernel_execve_ret(struct trapframe *tf, uintptr_t kstacktop);
+
+
+//lab5 请补充你在lab5中的代码
+extern char kernel_execve_trap[] __attribute__((weak));
+
 void exception_handler(struct trapframe *tf)
 {
     switch (tf->cause)
@@ -134,29 +138,13 @@ void exception_handler(struct trapframe *tf)
         }
         break;
     case CAUSE_BREAKPOINT:
-        // Member B is not supplied yet. Accept only the agreed, exported site.
+        // Only an explicitly exported Lab5 kernel exec breakpoint is valid.
         if (trap_in_kernel(tf) && current != NULL && current->mm == NULL &&
             kernel_execve_trap != NULL &&
             tf->epc == (uintptr_t)kernel_execve_trap && tf->gpr.a0 == SYS_exec)
         {
             tf->epc += 4;
             syscall();
-            return;
-        }
-        break;
-    case CAUSE_STORE_PAGE_FAULT:
-        //lab5 challenge COW 2513907: retry the store at the unchanged epc.
-        if (!trap_in_kernel(tf) && current != NULL && current->mm != NULL)
-        {
-            int ret = cow_handle_fault(current->mm, tf->tval);
-            if (ret == 0)
-            {
-                return;
-            }
-            cprintf("COW/store fault: pid=%d addr=0x%lx error=%d\n",
-                    current->pid, (unsigned long)tf->tval, ret);
-            print_trapframe(tf);
-            do_exit(ret == -E_NO_MEM ? -E_NO_MEM : -E_KILLED);
             return;
         }
         break;

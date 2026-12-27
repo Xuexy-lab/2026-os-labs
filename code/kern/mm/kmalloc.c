@@ -217,25 +217,6 @@ kallocated(void)
 	return slob_allocated();
 }
 
-//lab5 integration memory accounting 2513447
-// slob_free keeps reusable blocks in its arena instead of returning PMM pages.
-// This is a read-only snapshot; it does not change allocation/reclaim policy.
-size_t kmalloc_free_bytes(void)
-{
-	size_t total = 0;
-	bool intr_flag;
-	local_intr_save(intr_flag);
-	slob_t *start = slobfree, *node = start;
-	do
-	{
-		if (node != &arena)
-			total += (size_t)node->units * SLOB_UNIT;
-		node = node->next;
-	} while (node != start);
-	local_intr_restore(intr_flag);
-	return total;
-}
-
 static int find_order(int size)
 {
 	int order = 0;

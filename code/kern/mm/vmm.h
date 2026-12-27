@@ -63,13 +63,6 @@ bool user_mem_check(struct mm_struct *mm, uintptr_t start, size_t len, bool writ
 bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len, bool writable);
 bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len);
 
-//lab5 challenge COW 2513447
-// 0: repaired; -E_INVAL: not a legal COW store; -E_NO_MEM: allocation failed.
-int cow_handle_fault(struct mm_struct *mm, uintptr_t addr);
-// For member B's copy_to_user when mm_lock is already held (nonrecursive lock).
-// Caller holds mm_lock; this routine masks local interrupts for PTE/ref updates.
-int cow_handle_fault_locked(struct mm_struct *mm, uintptr_t addr);
-
 static inline int
 mm_count(struct mm_struct *mm)
 {

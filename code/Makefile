@@ -1,15 +1,9 @@
-PROJ	:= lab5
+PROJ	:= lab6
 EMPTY	:=
 SPACE	:= $(EMPTY) $(EMPTY)
 SLASH	:= /
 
 V       := @
-
-# 0: original eager fork; 1: copy-on-write fork. CLONE_VM is unchanged.
-FORK_COW ?= 0
-ifneq ($(filter $(FORK_COW),0 1),$(FORK_COW))
-$(error FORK_COW must be 0 or 1)
-endif
 
 # try to infer the correct GCCPREFX
 ifndef GCCPREFIX
@@ -42,7 +36,19 @@ CC		:= $(GCCPREFIX)gcc
 CFLAGS  := -mcmodel=medany -O2 -std=gnu99 -Wno-unused
 CFLAGS	+= -fno-builtin -Wall -nostdinc $(DEFS)
 CFLAGS	+= -fno-stack-protector -ffunction-sections -fdata-sections
-CFLAGS	+= -g -DFORK_COW=$(FORK_COW)
+CFLAGS	+= -g
+# Select one policy per clean build; an omitted selector uses RR.
+SCHED_ALGORITHM := $(filter RR FIFO SJF STRIDE HRRN PRIORITY,$(MAKECMDGOALS))
+ifneq ($(words $(SCHED_ALGORITHM)),0)
+ifneq ($(words $(SCHED_ALGORITHM)),1)
+$(error Select only one of RR FIFO SJF STRIDE HRRN PRIORITY)
+endif
+endif
+CFLAGS += $(addprefix -DSCHED_,$(SCHED_ALGORITHM))
+.PHONY: RR FIFO SJF STRIDE HRRN PRIORITY
+RR FIFO SJF STRIDE HRRN PRIORITY:
+	@:
+
 CTYPE	:= c S
 
 LD      := $(GCCPREFIX)ld
@@ -198,13 +204,6 @@ $(call create_target,ucore.img)
 
 $(call finish_all)
 
-# Changing the mode must invalidate pmm.o even without make clean.
-.PHONY: cow-config-force
-$(OBJDIR)/cow-config: cow-config-force | $(OBJDIR)/
-	@echo '$(FORK_COW)' > $@.tmp
-	@cmp -s $@.tmp $@ || cp $@.tmp $@
-$(OBJDIR)/kern/mm/pmm.o: $(OBJDIR)/cow-config
-
 IGNORE_ALLDEPS	= clean \
 				  dist-clean \
 				  grade \
@@ -262,7 +261,7 @@ run-nox-%: build-%
 	$(V)$(QEMU) -serial mon:stdio $(QEMUOPTS) -nographic
 
 build-%: touch
-	$(V)$(MAKE) $(MAKEOPTS) "DEFS+=-DTEST=$* -DTESTSTART=$(RUN_PREFIX)$*_out_start -DTESTSIZE=$(RUN_PREFIX)$*_out_size"
+	$(V)$(MAKE) $(MAKEOPTS) TARGETS $(SCHED_ALGORITHM) "DEFS+=-DTEST=$* -DTESTSTART=$(RUN_PREFIX)$*_out_start -DTESTSIZE=$(RUN_PREFIX)$*_out_size"
 
 .PHONY: grade touch
 
@@ -274,7 +273,7 @@ TOUCH_FILES		:= kern/process/proc.c
 
 MAKEOPTS		:= --quiet --no-print-directory
 
-GRADE_TMP	:= /tmp/lab5_grade
+GRADE_TMP	:= /tmp/lab6_grade
 
 grade:
 	$(V)$(MAKE) $(MAKEOPTS) clean

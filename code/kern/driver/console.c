@@ -34,7 +34,5 @@ int cons_getc(void) {
         c = sbi_console_getchar();
     }
     local_intr_restore(intr_flag);
-    // Legacy SBI returns -1 when no character is available. The console
-    // interface uses 0 so getchar waits instead of treating this as EOF.
-    return c < 0 ? 0 : c;
+    return c;
 }

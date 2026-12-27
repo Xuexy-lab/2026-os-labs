@@ -53,14 +53,5 @@ void idt_init(void);
 void print_trapframe(struct trapframe *tf);
 void print_regs(struct pushregs *gpr);
 bool trap_in_kernel(struct trapframe *tf);
-void interrupt_handler(struct trapframe *tf);
-void exception_handler(struct trapframe *tf);
-
-/* lab5 function1 2513447: optional member-B kernel_execve contract.
- * Export this label at a 32-bit ebreak, with a0=SYS_exec, a1..a4=args.
- * Only this exact kernel-thread entry is accepted as an exec syscall.
- * An absent weak symbol leaves this path disabled until B is integrated.
- */
-extern char kernel_execve_trap[] __attribute__((weak));
 
 #endif /* !__KERN_TRAP_TRAP_H__ */

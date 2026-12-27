@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <assert.h>
 #include <unistd.h>
+#include <kmonitor.h>
 
 /* ------------- process/thread mechanism design&implementation -------------
 (an simplified Linux process/thread mechanism )
@@ -81,20 +82,34 @@ static int nr_process = 0;
 void kernel_thread_entry(void);
 void forkrets(struct trapframe *tf);
 void switch_to(struct context *from, struct context *to);
-#include <kmonitor.h>
-static int init_main(void *arg);
-static int user_main(void *arg);
-static int kernel_execve(const char *name, unsigned char *binary, size_t size);
-static int load_icode(unsigned char *binary, size_t size);
 
-// Member B implementations are merged below; retain local forward declarations.
-static struct proc_struct *alloc_proc(void);
-static void copy_thread(struct proc_struct *proc, uintptr_t stack, struct trapframe *tf);
+//lab6 function1-1 YOUR CODE update alloc_proc 
+// 2513447
+static struct proc_struct *
+alloc_proc(void)
+{
+    struct proc_struct *proc = kmalloc(sizeof(struct proc_struct));
+    if (proc == NULL) {
+        return NULL;
+    }
 
-//lab4 请补充你在lab4中的代码
+    memset(proc, 0, sizeof(struct proc_struct));
+    proc->state = PROC_UNINIT;
+    proc->pid = -1;
+    proc->pgdir = boot_pgdir_pa;
+    list_init(&(proc->list_link));
+    list_init(&(proc->hash_link));
 
-//lab5 function2 2510943 update alloc_proc
-
+    proc->rq = NULL;
+    list_init(&proc->run_link);
+    proc->time_slice = 0;
+    proc->estimated_burst = 1;
+    proc->enqueue_time = 0;
+    skew_heap_init(&proc->lab6_run_pool);
+    proc->lab6_stride = 0;
+    proc->lab6_priority = 1;
+    return proc;
+}
 
 // set_proc_name - set the name of proc
 char *
@@ -192,9 +207,6 @@ get_pid(void)
 
 
 
-
-
-
 // forkret -- the first kernel entry point of a new thread/process
 // NOTE: the addr of forkret is setted in copy_thread function
 //       after switch_to, the current proc will execute here.
@@ -237,7 +249,18 @@ find_proc(int pid)
     return NULL;
 }
 
-//lab5 function2 2510943 update kernel_thread
+//lab5 function2 YOUR CODE update kernel_thread
+int
+kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
+{
+    struct trapframe tf;
+    memset(&tf, 0, sizeof(tf));
+    tf.gpr.s0 = (uintptr_t)fn;
+    tf.gpr.s1 = (uintptr_t)arg;
+    tf.epc = (uintptr_t)kernel_thread_entry;
+    tf.status = (read_csr(sstatus) | SSTATUS_SPP | SSTATUS_SPIE) & ~SSTATUS_SIE;
+    return do_fork(clone_flags | CLONE_VM, 0, &tf);
+}
 
 
 // setup_kstack - alloc pages with size KSTACKPAGE as process kernel stack
@@ -284,7 +307,8 @@ put_pgdir(struct mm_struct *mm)
 }
 
 //lab5 function3 2513907 update copy_mm
-static int copy_mm(uint32_t clone_flags, struct proc_struct *proc)
+static int
+copy_mm(uint32_t clone_flags, struct proc_struct *proc)
 {
     struct mm_struct *mm, *oldmm = current->mm;
     int ret;
@@ -328,10 +352,31 @@ static int copy_mm(uint32_t clone_flags, struct proc_struct *proc)
     return 0;
 }
 
+//lab5 function2 YOUR CODE
+static void
+copy_thread(struct proc_struct *proc, uintptr_t esp, struct trapframe *tf)
+{
+    proc->tf = (struct trapframe *)(proc->kstack + KSTACKSIZE) - 1;
+    *(proc->tf) = *tf;
+    proc->tf->gpr.a0 = 0;
 
+    if (esp != 0)
+    {
+        // An explicit stack was requested.
+        proc->tf->gpr.sp = esp;
+    }
+    else if (tf->status & SSTATUS_SPP)
+    {
+        // A new kernel thread: reserve the whole trapframe at the top of the
+        // kernel stack and let its C calls use the space below the frame.
+        proc->tf->gpr.sp = (uintptr_t)proc->tf;
+    }
+    // Otherwise this is a user fork: keep the copied user sp so that the
+    // child resumes on its duplicated user stack.
 
-
-
+    proc->context.ra = (uintptr_t)forkret;
+    proc->context.sp = (uintptr_t)(proc->tf);
+}
 
 //lab5 function3 2513907
 int
@@ -350,6 +395,8 @@ do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
         return -E_NO_MEM;
     }
     proc->parent = current;
+    proc->estimated_burst = current->estimated_burst;
+    proc->lab6_priority = current->lab6_priority;
     assert(current->wait_state == 0);
     if ((ret = setup_kstack(proc)) != 0)
     {
@@ -501,6 +548,7 @@ int do_kill(int pid)
 }
 
 
+
 #define __KERNEL_EXECVE(name, binary, size) ({           \
     cprintf("kernel_execve: pid = %d, name = \"%s\".\n", \
             current->pid, name);                         \
@@ -521,41 +569,10 @@ int do_kill(int pid)
 
 #define KERNEL_EXECVE2(x, xstart, xsize) __KERNEL_EXECVE2(x, xstart, xsize)
 
-
-
-
-
-
-
-//lab5 function2 2510943 - member B integration
-static struct proc_struct *
-alloc_proc(void)
-{
-    struct proc_struct *proc = kmalloc(sizeof(struct proc_struct));
-    if (proc == NULL) {
-        return NULL;
-    }
-
-    memset(proc, 0, sizeof(struct proc_struct));
-    proc->state = PROC_UNINIT;
-    proc->pid = -1;
-    proc->pgdir = boot_pgdir_pa;
-    list_init(&(proc->list_link));
-    list_init(&(proc->hash_link));
-    return proc;
-}
-
-int
-kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
-{
-    struct trapframe tf;
-    memset(&tf, 0, sizeof(tf));
-    tf.gpr.s0 = (uintptr_t)fn;
-    tf.gpr.s1 = (uintptr_t)arg;
-    tf.epc = (uintptr_t)kernel_thread_entry;
-    tf.status = (read_csr(sstatus) | SSTATUS_SPP | SSTATUS_SPIE) & ~SSTATUS_SIE;
-    return do_fork(clone_flags | CLONE_VM, 0, &tf);
-}
+//lab5 function2 YOUR CODE
+static int init_main(void *arg);
+static int user_main(void *arg);
+static int kernel_execve(const char *name, unsigned char *binary, size_t size);
 
 void
 proc_init(void)
@@ -616,36 +633,10 @@ proc_run(struct proc_struct *proc) {
     }
 }
 
-static void
-copy_thread(struct proc_struct *proc, uintptr_t esp, struct trapframe *tf)
-{
-    proc->tf = (struct trapframe *)(proc->kstack + KSTACKSIZE) - 1;
-    *(proc->tf) = *tf;
-    proc->tf->gpr.a0 = 0;
-
-    if (esp != 0)
-    {
-        // An explicit stack was requested.
-        proc->tf->gpr.sp = esp;
-    }
-    else if (tf->status & SSTATUS_SPP)
-    {
-        // A new kernel thread: reserve the whole trapframe at the top of the
-        // kernel stack and let its C calls use the space below the frame.
-        proc->tf->gpr.sp = (uintptr_t)proc->tf;
-    }
-    // Otherwise this is a user fork: keep the copied user sp so that the
-    // child resumes on its duplicated user stack.
-
-    proc->context.ra = (uintptr_t)forkret;
-    proc->context.sp = (uintptr_t)(proc->tf);
-}
-
 static int
 init_main(void *arg)
 {
     size_t nr_free_pages_store = nr_free_pages();
-    size_t heap_free_store = kmalloc_free_bytes();
 
     cprintf("this initproc, pid = %d, name = \"%s\"\n", current->pid,
             get_proc_name(current));
@@ -679,15 +670,9 @@ init_main(void *arg)
     assert(list_next(&(initproc->list_link)) == &proc_list);
     assert(list_prev(&(initproc->list_link)) == &proc_list);
 
-    //lab5 function4 2513447: account for reusable heap blocks as well as PMM.
-    // Comparing PMM pages alone mistakes SLOB's retained free pages for a leak.
+    // Lab6 exposes the physical page count but no heap free-byte counter.
     size_t free_now = nr_free_pages();
-    size_t heap_free_now = kmalloc_free_bytes();
-    cprintf("init memory accounting: pmm=%lu->%lu heap_free=%lu->%lu\n",
-            (unsigned long)nr_free_pages_store, (unsigned long)free_now,
-            (unsigned long)heap_free_store, (unsigned long)heap_free_now);
-    if (nr_free_pages_store * PGSIZE + heap_free_store ==
-        free_now * PGSIZE + heap_free_now)
+    if (nr_free_pages_store == free_now)
     {
         cprintf("init check memory pass.\n");
     }
@@ -708,7 +693,7 @@ user_main(void *arg)
 #ifdef TEST
     int ret = KERNEL_EXECVE2(TEST, TESTSTART, TESTSIZE);
 #else
-    int ret = KERNEL_EXECVE(exit);
+    int ret = KERNEL_EXECVE(priority);
 #endif
     panic("user_main: kernel_execve failed.\n");
     return ret;
@@ -1154,4 +1139,20 @@ do_wait(int pid, int *code_store)
         }
         current->wait_state = 0;
     }
+}
+
+
+// For lab6, set the process's priority (bigger value will get more CPU time)
+void lab6_set_priority(uint32_t priority)
+{
+    cprintf("set priority to %d\n", priority);
+    if (priority == 0)
+        current->lab6_priority = 1;
+    else
+        current->lab6_priority = priority;
+}
+
+void lab6_set_estimated_burst(uint32_t burst)
+{
+    current->estimated_burst = burst == 0 ? 1 : burst;
 }

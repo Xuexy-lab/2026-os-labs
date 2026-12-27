@@ -5,38 +5,13 @@
 #include <stdio.h>
 #include <pmm.h>
 #include <assert.h>
+#include <clock.h>
 #include <vmm.h>
 #include <error.h>
 
-//lab5 function1 2513447
-static int sys_exit(uint64_t arg[]);
-static int sys_fork(uint64_t arg[]);
-static int sys_wait(uint64_t arg[]);
-static int sys_exec(uint64_t arg[]);
-static int sys_yield(uint64_t arg[]);
-static int sys_kill(uint64_t arg[]);
-static int sys_getpid(uint64_t arg[]);
-static int sys_putc(uint64_t arg[]);
-static int sys_pgdir(uint64_t arg[]);
-
-static int (*syscalls[])(uint64_t arg[]) = {
-    [SYS_exit]              sys_exit,
-    [SYS_fork]              sys_fork,
-    [SYS_wait]              sys_wait,
-    [SYS_exec]              sys_exec,
-    [SYS_yield]             sys_yield,
-    [SYS_kill]              sys_kill,
-    [SYS_getpid]            sys_getpid,
-    [SYS_putc]              sys_putc,
-    [SYS_pgdir]             sys_pgdir,
-};
-
-#define NUM_SYSCALLS        ((sizeof(syscalls)) / (sizeof(syscalls[0])))
-
-//lab5 function1 2513447
+//lab5 请补充你在lab5中的代码
 /* Validate the VMA and the actual leaf mappings before a do_* dereferences
- * a user pointer. A writable COW mapping is accepted here; member B's
- * copy_to_user must resolve it with cow_handle_fault[_locked] before writing.
+ * a user pointer. Lab6 uses private copies of writable pages.
  * Kernel buffers are allowed only for a trap originating in a kernel thread.
  */
 static bool syscall_buffer_ok(uintptr_t addr, size_t len, bool write)
@@ -65,7 +40,7 @@ static bool syscall_buffer_ok(uintptr_t addr, size_t len, bool write)
             {
                 return 0;
             }
-            if (write && !(*ptep & (PTE_W | PTE_COW)))
+            if (write && !(*ptep & PTE_W))
             {
                 return 0;
             }
@@ -148,6 +123,39 @@ static int sys_pgdir(uint64_t arg[])
     return 0;
 }
 
+
+static int sys_gettime(uint64_t arg[]){
+    return (int)ticks*10;
+}
+static int sys_lab6_set_priority(uint64_t arg[]){
+    uint64_t priority = (uint64_t)arg[0];
+    lab6_set_priority(priority);
+    return 0;
+}
+static int sys_lab6_set_estimated_burst(uint64_t arg[])
+{
+    lab6_set_estimated_burst((uint32_t)arg[0]);
+    return 0;
+}
+
+static int (*syscalls[])(uint64_t arg[]) = {
+    [SYS_lab6_set_estimated_burst] sys_lab6_set_estimated_burst,
+    [SYS_exit]              sys_exit,
+    [SYS_fork]              sys_fork,
+    [SYS_wait]              sys_wait,
+    [SYS_exec]              sys_exec,
+    [SYS_yield]             sys_yield,
+    [SYS_kill]              sys_kill,
+    [SYS_getpid]            sys_getpid,
+    [SYS_putc]              sys_putc,
+    [SYS_pgdir]             sys_pgdir,
+    [SYS_gettime]           sys_gettime,
+    [SYS_lab6_set_priority]  sys_lab6_set_priority,
+};
+
+#define NUM_SYSCALLS        ((sizeof(syscalls)) / (sizeof(syscalls[0])))
+
+//lab5 function1 2513447
 void syscall(void)
 {
     struct trapframe *tf = current->tf;
@@ -163,3 +171,6 @@ void syscall(void)
     // do_execve can replace the contents of this frame. Do not restore a copy.
     tf->gpr.a0 = (intptr_t)ret;
 }
+
+
+

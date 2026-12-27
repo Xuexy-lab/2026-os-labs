@@ -1,5 +1,4 @@
 #include <vmm.h>
-#include <cow.h>
 #include <sync.h>
 #include <string.h>
 #include <assert.h>
@@ -203,7 +202,8 @@ out:
     return ret;
 }
 
-//lab5 function3 2513907 
+//lab5  请补充你在lab5中的代码
+//lab5 function3 2513907
 int dup_mmap(struct mm_struct *to, struct mm_struct *from)
 {
     assert(to != NULL && from != NULL && to != from);
@@ -233,8 +233,6 @@ int dup_mmap(struct mm_struct *to, struct mm_struct *from)
     return 0;
 }
 
-
-
 void exit_mmap(struct mm_struct *mm)
 {
     assert(mm != NULL && mm_count(mm) == 0);
@@ -252,31 +250,6 @@ void exit_mmap(struct mm_struct *mm)
     }
 }
 
-//lab5 challenge COW 2513447
-int cow_handle_fault_locked(struct mm_struct *mm, uintptr_t addr)
-{
-    if (mm == NULL || mm->pgdir == NULL || addr < USERBASE || addr >= USERTOP)
-    {
-        return -E_INVAL;
-    }
-    assert(mm->mm_lock);
-    // This also enforces the stack guard and excludes address overflow.
-    if (!user_mem_check(mm, addr, 1, 1)) return -E_INVAL;
-    return cow_resolve(mm->pgdir, addr);
-}
-
-int cow_handle_fault(struct mm_struct *mm, uintptr_t addr)
-{
-    if (mm == NULL)
-    {
-        return -E_INVAL;
-    }
-    lock_mm(mm);
-    int ret = cow_handle_fault_locked(mm, addr);
-    unlock_mm(mm);
-    return ret;
-}
-
 bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len, bool writable)
 {
     if (!user_mem_check(mm, (uintptr_t)src, len, writable))
@@ -289,37 +262,12 @@ bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len
 
 bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
 {
-    lock_mm(mm);
-    bool ok = user_mem_check(mm, (uintptr_t)dst, len, 1);
-    if (ok && mm != NULL)
+    if (!user_mem_check(mm, (uintptr_t)dst, len, 1))
     {
-        uintptr_t end = (uintptr_t)dst + len;
-        for (uintptr_t addr = ROUNDDOWN((uintptr_t)dst, PGSIZE);
-             addr < end; addr += PGSIZE)
-        {
-            pte_t *pte = get_pte(mm->pgdir, addr, 0);
-            if (pte == NULL || (*pte & (PTE_V | PTE_U | PTE_R)) !=
-                                       (PTE_V | PTE_U | PTE_R))
-            {
-                ok = 0;
-                break;
-            }
-            if ((*pte & PTE_COW) && cow_resolve(mm->pgdir, addr) != 0)
-            {
-                ok = 0;
-                break;
-            }
-            if (!(*pte & PTE_W))
-            {
-                ok = 0;
-                break;
-            }
-        }
+        return 0;
     }
-    // Resolve every destination page before writing in supervisor mode.
-    if (ok) memcpy(dst, src, len);
-    unlock_mm(mm);
-    return ok;
+    memcpy(dst, src, len);
+    return 1;
 }
 
 // vmm_init - initialize virtual memory management

@@ -31,6 +31,12 @@ void yield(void);
 int kill(int pid);
 int getpid(void);
 void print_pgdir(void);
+unsigned int gettime_msec(void);
+// Larger values have higher priority; set before fork() for the child's first run.
+void lab6_setpriority(uint32_t priority);
+// Call before fork() to supply the child's estimate before its first enqueue.
+// Units are clock ticks (10 ms); zero is normalized to one.
+void lab6_set_estimated_burst(uint32_t burst);
 
 #endif /* !__USER_LIBS_ULIB_H__ */
 
